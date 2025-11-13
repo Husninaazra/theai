@@ -3,7 +3,6 @@
   "version": "1.66.0",
   "description": "Theia - AI Terminal Summary Extension",
   "dependencies": {
-    "@theia/ai-chat": "1.66.0",
     "@theia/ai-core": "1.66.0",
     "@theia/core": "1.66.0",
     "@theia/terminal": "1.66.0",
