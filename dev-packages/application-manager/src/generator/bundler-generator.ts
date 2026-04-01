@@ -699,6 +699,7 @@ export const browserOptions = {
     entryPoints: {
         'bundle': './src-gen/frontend/index.js',
         'secondary-window': './src-gen/frontend/secondary-index.js',
+        ${this.ifMonaco(() => "'editor.worker': '@theia/monaco-editor-core/esm/vs/editor/common/services/editorWebWorkerMain.js',")}
     },
     assetNames: '[name]',
     bundle: true,
