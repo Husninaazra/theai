@@ -85,7 +85,8 @@ export class SuggestFileContent implements ToolProvider {
                 properties: {
                     path: {
                         type: 'string',
-                        description: 'Relative path to the file within the workspace (e.g., "src/index.ts", "config/settings.json").'
+                        description: 'The path to the file within the workspace ' +
+                            '(e.g., "my-project/src/index.ts", "backend/config/settings.json").'
                     },
                     content: {
                         type: 'string',
@@ -160,7 +161,8 @@ export class WriteFileContent implements ToolProvider {
                 properties: {
                     path: {
                         type: 'string',
-                        description: 'Relative path to the file within the workspace (e.g., "src/index.ts", "config/settings.json").'
+                        description: 'The path to the file within the workspace ' +
+                            '(e.g., "my-project/src/index.ts", "backend/config/settings.json").'
                     },
                     content: {
                         type: 'string',
@@ -257,7 +259,9 @@ export class ReplaceContentInFileFunctionHelper {
             properties: {
                 path: {
                     type: 'string',
-                    description: 'Relative path to the file within the workspace (e.g., "src/index.ts"). Must read the file with getFileContent first.'
+                    description: 'The path to the file within the workspace ' +
+                        '(e.g., "my-project/src/index.ts", "backend/src/main.ts"). ' +
+                        'Must read the file with getFileContent first.'
                 },
                 replacements: {
                     type: 'array',
@@ -583,7 +587,8 @@ export class ClearFileChanges implements ToolProvider {
                 properties: {
                     path: {
                         type: 'string',
-                        description: 'Relative path to the file within the workspace (e.g., "src/index.ts").'
+                        description: 'The path to the file within the workspace ' +
+                            '(e.g., "my-project/src/index.ts", "backend/src/main.ts").'
                     }
                 },
                 required: ['path']
@@ -620,7 +625,8 @@ export class GetProposedFileState implements ToolProvider {
                 properties: {
                     path: {
                         type: 'string',
-                        description: 'Relative path to the file within the workspace (e.g., "src/index.ts").'
+                        description: 'The path to the file within the workspace ' +
+                            '(e.g., "my-project/src/index.ts", "backend/src/main.ts").'
                     }
                 },
                 required: ['path']
