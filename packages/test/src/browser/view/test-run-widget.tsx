@@ -209,13 +209,26 @@ export class TestRunTreeWidget extends TreeWidget {
                     onDidAddTestOutput: Event.map(node.run.onDidChangeTestOutput, evt => evt.map(item => item[1]))
                 };
             } else if (node instanceof TestItemNode) {
+                const testState = node.parent.run.getTestState(node.item);
                 this.uiModel.selectedOutputSource = {
                     get output(): readonly TestOutputItem[] {
-                        return node.parent.run.getOutput(node.item);
+                        const itemOutput = node.parent.run.getOutput(node.item);
+                        if (itemOutput.length > 0) {
+                            return itemOutput;
+                        }
+                        if (TestFailure.is(testState)) {
+                            return testState.messages.map(msg => ({
+                                output: typeof msg.message === 'string' ? msg.message : msg.message.value
+                            }));
+                        }
+                        return [];
                     },
-                    onDidAddTestOutput: Event.map(node.parent.run.onDidChangeTestOutput, evt => evt.filter(item => item[0] === node.item).map(item => item[1]))
+                    onDidAddTestOutput: Event.map(node.parent.run.onDidChangeTestOutput, evt =>
+                        evt.filter(item => item[0] === node.item).map(item => item[1])
+                    ),
+                    noOutputMessage: nls.localizeByDefault('The test case did not report any output.')
                 };
-                this.uiModel.selectedTestState = node.parent.run.getTestState(node.item);
+                this.uiModel.selectedTestState = testState;
             }
         });
     }
