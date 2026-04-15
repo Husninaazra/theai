@@ -34,6 +34,7 @@ import {
     TerminalLocation,
     TerminalBuffer,
     TerminalBlock,
+    TerminalBlockBoundary,
     TerminalCommandHistoryState
 } from './base/terminal-widget';
 import { Deferred } from '@theia/core/lib/common/promise-util';
@@ -55,6 +56,7 @@ import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core
 import { ColorRegistry } from '@theia/core/lib/browser/color-registry';
 import { cleanTerminalTitle, guessShellTypeFromExecutable } from '../common/shell-type';
 import { TerminalCommandHistoryStateFactory } from './terminal-command-history';
+import { TerminalBlockHoverOverlayController, TerminalBlockHoverOverlayControllerFactory } from './terminal-block-hover-overlay-controller';
 
 export const TERMINAL_WIDGET_FACTORY_ID = 'terminal';
 
@@ -147,6 +149,7 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
     @inject(ContextMenuRenderer) protected readonly contextMenuRenderer: ContextMenuRenderer;
     @inject(MarkdownRendererFactory) protected readonly markdownRendererFactory: MarkdownRendererFactory;
     @inject(TerminalCommandHistoryStateFactory) protected readonly commandHistoryStateFactory: TerminalCommandHistoryStateFactory;
+    @inject(TerminalBlockHoverOverlayControllerFactory) protected readonly blockHoverOverlayControllerFactory: TerminalBlockHoverOverlayControllerFactory;
 
     protected _markdownRenderer: MarkdownRenderer | undefined;
     protected get markdownRenderer(): MarkdownRenderer {
@@ -188,6 +191,7 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
     protected readonly toDisposeOnCommandHistory = new DisposableCollection();
     protected outputStartMarker: IMarker | undefined;
     protected promptStartMarker: IMarker | undefined;
+    protected blockHoverOverlayController: TerminalBlockHoverOverlayController | undefined;
 
     private _buffer: TerminalBuffer;
     override get buffer(): TerminalBuffer {
@@ -195,13 +199,12 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
     }
 
     private _currentTerminalOutput: string[];
-
+    protected enableCommandSeparator: boolean;
+    protected enableHoverActions: boolean;
     private _commandHistoryState?: TerminalCommandHistoryState;
     override get commandHistoryState(): TerminalCommandHistoryState | undefined {
         return this._commandHistoryState;
     }
-
-    protected enableCommandSeparator: boolean;
 
     @postConstruct()
     protected init(): void {
@@ -256,7 +259,9 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
 
         this.toDispose.push(this.preferences.onPreferenceChanged(change => {
             this.updateConfig();
-            if (change.preferenceName === 'terminal.integrated.enableCommandHistory') {
+            if (['terminal.integrated.enableCommandHistory',
+                'terminal.integrated.enableCommandSeparator',
+                'terminal.integrated.enableHoverActions'].includes(change.preferenceName)) {
                 this.updateCommandHistoryHandlers();
             }
             this.needsResize = true;
@@ -424,14 +429,16 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
         this.enableCommandSeparator = enabled
             ? this.preferences.get('terminal.integrated.enableCommandSeparator', false)
             : false;
-
+        this.enableHoverActions = enabled
+            ? this.preferences.get('terminal.integrated.enableHoverActions', false)
+            : false;
         if (enabled && !this._commandHistoryState) {
             this._commandHistoryState = this.commandHistoryStateFactory();
-            this.toDispose.push(this._commandHistoryState);
         } else if (!enabled && this._commandHistoryState) {
             this._commandHistoryState.dispose();
             this._commandHistoryState = undefined;
         }
+
     }
 
     /**
@@ -478,6 +485,15 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
                 return true;
             })
         );
+        if (this.enableHoverActions) {
+            this.initializeBlockHoverOverlayController();
+            this.toDisposeOnCommandHistory.pushAll([
+                Disposable.create(() => {
+                    this.blockHoverOverlayController?.dispose();
+                    this.blockHoverOverlayController = undefined;
+                })
+            ]);
+        }
     }
 
     protected resetCommandOutputMarker(): void {
@@ -507,7 +523,6 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
         const endMarker = this.term.registerMarker(0);
         const startLine = startMarker?.line ?? -1;
         const endLine = endMarker?.line ?? -1;
-        endMarker.dispose();
 
         let output = '';
         if (startLine >= 0 && endLine >= 0) {
@@ -519,10 +534,19 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
             output,
         };
 
+        if (this.enableHoverActions) {
+            this.blockHoverOverlayController?.addBlock(
+                block,
+                this.promptStartMarker,
+                endMarker ?? undefined,
+            );
+        }
+
         this.logger.debug('Terminal command result captured:', { command: block.command, output: block.output, outputLength: block.output.length });
         this._commandHistoryState.finishCommand(block);
         this.outputStartMarker = undefined;
         this.promptStartMarker = undefined;
+        endMarker.dispose();
     }
 
     private addCommandSeparator(): void {
@@ -544,6 +568,35 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
         this.commandSeparatorDecorations.push(marker);
         this.commandSeparatorDecorations.push(deco);
         this.commandSeparatorDecorations.push(renderListener);
+    }
+
+    protected initializeBlockHoverOverlayController(): void {
+        if (this.blockHoverOverlayController || !this.term.element) {
+            return;
+        }
+        this.blockHoverOverlayController = this.blockHoverOverlayControllerFactory({
+            term: this.term,
+            renderBlockMenu: (event, block) => {
+                this.contextMenuRenderer.render({
+                    menuPath: TerminalMenus.TERMINAL_BLOCK_ACTIONS,
+                    anchor: event,
+                    args: [block],
+                    includeAnchorArg: false,
+                    context: this.node
+                });
+            }
+        });
+        this.blockHoverOverlayController.initialize();
+        // Always register disposal in toDispose so the controller is cleaned up
+        // regardless of which path (open() or updateCommandHistoryHandlers()) created it.
+        this.toDispose.push(Disposable.create(() => {
+            this.blockHoverOverlayController?.dispose();
+            this.blockHoverOverlayController = undefined;
+        }));
+    }
+
+    scrollToBlockBoundary(terminalBlock: TerminalBlock, boundary: TerminalBlockBoundary = TerminalBlockBoundary.Top): void {
+        this.blockHoverOverlayController?.scrollToBoundary(terminalBlock, boundary);
     }
 
     protected setIconClass(): void {
@@ -944,6 +997,9 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
             return;
         }
         this.term.open(this.node);
+        if (this.enableHoverActions) {
+            this.initializeBlockHoverOverlayController();
+        }
 
         interface ViewportType {
             register(d: Disposable): void;
@@ -1077,6 +1133,7 @@ export class TerminalWidgetImpl extends TerminalWidget implements StatefulWidget
         this.styleElement?.remove();
         this.webglAddon?.dispose();
         this._commandHistoryState?.dispose();
+        this.toDisposeOnCommandHistory.dispose();
         super.dispose();
     }
 
